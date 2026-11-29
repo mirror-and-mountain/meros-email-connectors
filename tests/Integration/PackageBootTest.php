@@ -6,7 +6,7 @@ use MM\Meros\EmailConnectors\App\Integrations\Mailchimp;
 use MM\Meros\EmailConnectors\App\Integrations\Microsoft365;
 use MM\Meros\EmailConnectors\App\Integrations\Microsoft365SharedMailbox;
 use MM\Meros\EmailConnectors\MerosEmailConnectors;
-use MM\Meros\Facades\Data\Integrations;
+use MM\Meros\Facades\Integrations;
 use MM\Meros\Testing\PackageTestCase;
 
 final class PackageBootTest extends PackageTestCase
