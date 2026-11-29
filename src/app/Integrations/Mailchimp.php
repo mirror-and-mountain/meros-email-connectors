@@ -35,7 +35,7 @@ class Mailchimp extends Integration implements Mailer {
 
         $this->stringSetting('transactional_from_email', 'Transactional Sender Email', 'Sender email address on a verified Mailchimp Transactional domain.', 'email');
         $this->stringSetting('transactional_from_name', 'Transactional Sender Name', 'Optional sender display name for transactional email.');
-        $this->registerSendWithTemplateFlowAction();
+        // $this->registerSendWithTemplateFlowAction();
     }
 
     public function prefersHTML(): bool {
