@@ -3,11 +3,9 @@
 namespace MM\Meros\EmailConnectors\App\Integrations;
 
 use GuzzleHttp\Exception\GuzzleException;
-use MailchimpMarketing\ApiClient as MarketingClient;
 use MailchimpMarketing\ApiException as MarketingException;
 use MailchimpTransactional\ApiClient as TransactionalClient;
 
-use MM\Meros\Contracts\Features\Admin\Setting;
 use MM\Meros\Contracts\Features\Integrations\Integration;
 use MM\Meros\Contracts\Features\Integrations\Interfaces\Mailer;
 
@@ -15,18 +13,28 @@ use MM\Meros\Contracts\Features\Components\Field;
 
 use MM\Meros\Contracts\Features\Automation\FlowAction;
 use MM\Meros\Contracts\Features\Automation\FlowActionResponse;
+use MM\Meros\EmailConnectors\Support\MailchimpMarketingClient as MarketingClient;
 use MM\Meros\Support\EmailHelpers;
 
 class Mailchimp extends Integration implements Mailer {
-    protected string $category = 'mail';
-
     /**
-     * Configure the integration's label and setup instructions.
+     * Configure the integration, settings and flow action.
+     *
+     * @return void
      */
     protected function configure(): void {
         $this->label('Mailchimp');
         $this->description('Manage Mailchimp audiences and send transactional email.');
         $this->instructions('Configure the Marketing and Transactional API keys for the services you use.');
+        foreach ([
+            'marketing_api_key' => ['Marketing API Key', 'The Mailchimp Marketing API key, including its server suffix.'],
+            'transactional_api_key' => ['Transactional API Key', 'The separate Mailchimp Transactional API key.'],
+        ] as $name => [$label, $description]) {
+            $this->key($name, $label, $description);
+        }
+
+        $this->stringSetting('transactional_from_email', 'Transactional Sender Email', 'Sender email address on a verified Mailchimp Transactional domain.', 'email');
+        $this->stringSetting('transactional_from_name', 'Transactional Sender Name', 'Optional sender display name for transactional email.');
         $this->registerSendWithTemplateFlowAction();
     }
 
@@ -128,38 +136,6 @@ class Mailchimp extends Integration implements Mailer {
                     ? new FlowActionResponse('Email sent successfully.')
                     : new FlowActionResponse(null, 'Failed to send email using the Mailchimp template.');
             });
-        });
-    }
-
-    /**
-     * Register separate encrypted API keys for Marketing and Transactional.
-     */
-    protected function initCustomSettings(): void {
-        foreach ([
-            'marketing_api_key' => ['Marketing API Key', 'The Mailchimp Marketing API key, including its server suffix.'],
-            'transactional_api_key' => ['Transactional API Key', 'The separate Mailchimp Transactional API key.'],
-        ] as $name => [$label, $description]) {
-            $this->settings()->add('string', function (Setting $setting) use ($name, $label, $description) {
-                $setting->name($name);
-                $setting->label($label);
-                $setting->description($description);
-                $setting->encrypt();
-                $setting->field('password');
-            });
-        }
-
-        $this->settings()->add('string', function (Setting $setting) {
-            $setting->name('transactional_from_email');
-            $setting->label('Transactional Sender Email');
-            $setting->description('Sender email address on a verified Mailchimp Transactional domain.');
-            $setting->field('email');
-        });
-
-        $this->settings()->add('string', function (Setting $setting) {
-            $setting->name('transactional_from_name');
-            $setting->label('Transactional Sender Name');
-            $setting->description('Optional sender display name for transactional email.');
-            $setting->field('text');
         });
     }
 
@@ -429,6 +405,8 @@ class Mailchimp extends Integration implements Mailer {
 
     /**
      * Configure the Marketing SDK using the key's data-center suffix.
+     *
+     * @return MarketingClient
      */
     protected function marketingClient(): MarketingClient {
         $key = $this->requireApiKey('marketing_api_key');

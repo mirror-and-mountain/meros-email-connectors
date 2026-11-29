@@ -2,8 +2,6 @@
 
 namespace MM\Meros\EmailConnectors\App\Integrations;
 
-use MM\Meros\Contracts\Features\Admin\Setting;
-
 class Microsoft365SharedMailbox extends Microsoft365 {
     protected function configure(): void {
         parent::configure();
@@ -15,27 +13,16 @@ class Microsoft365SharedMailbox extends Microsoft365 {
             'Connect using a user with Full Access and Send As or Send on Behalf permission for the shared mailbox. ' .
             'Register this integration\'s Return URL as a web redirect URI in the app.'
         );
+        $this->stringSetting('shared_mailbox', 'Shared Mailbox Email Address', 'The email address of the shared mailbox to send from.', 'email', ['required' => true]);
     }
 
-    protected function initCustomSettings(): void {
-        parent::initCustomSettings();
-
-        $this->settings()->add('string', function (Setting $setting) {
-            $setting->name('shared_mailbox');
-            $setting->label('Shared Mailbox Email Address');
-            $setting->description('The email address of the shared mailbox to send from.');
-            $setting->field('email');
-        });
-    }
-
-    protected function requiredConnectionSettings(): array {
-        return [...parent::requiredConnectionSettings(), 'shared_mailbox'];
-    }
-
-    protected function getAuthorizationParams(): array {
-        return array_merge(parent::getAuthorizationParams(), [
-            'scope' => 'https://graph.microsoft.com/Mail.Send.Shared offline_access',
-        ]);
+    /**
+     * Returns the delegated permissions needed to send from a shared mailbox.
+     *
+     * @return array<string>
+     */
+    protected function authorizationScopes(): array {
+        return ['https://graph.microsoft.com/Mail.Send.Shared', 'offline_access'];
     }
 
     protected function isReady(?string $capability): bool {

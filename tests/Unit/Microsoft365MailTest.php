@@ -64,6 +64,7 @@ class Microsoft365MailTest extends TestCase {
         self::assertSame('HTML', $first['payload']['message']['body']['contentType']);
         self::assertSame($first['payload'], $retry['payload']);
         self::assertSame('Bearer refreshed-token', $retry['headers']['Authorization']);
+        self::assertSame('original-token', $mailer->failedAccessToken);
     }
 
     public function testPersonalMailDefaultsAndReadiness(): void {
@@ -100,7 +101,6 @@ class Microsoft365MailTest extends TestCase {
         $shared = $this->shared();
         $shared->client->statuses = [401, 202];
         self::assertTrue($shared->ready());
-        self::assertContains('shared_mailbox', $shared->requiredSettings());
         self::assertSame('https://graph.microsoft.com/Mail.Send.Shared offline_access', $shared->authorizationParams()['scope']);
         self::assertTrue($shared->sendMail(['to@example.com'], 'Shared subject', 'Body', ['cc@example.com'], ['bcc@example.com']));
         [$first, $retry] = $shared->client->requests;

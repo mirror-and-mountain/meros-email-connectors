@@ -8,20 +8,28 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
-use MailchimpMarketing\ApiClient as MarketingClient;
 use MailchimpMarketing\Api\ListsApi;
 use MailchimpTransactional\ApiClient as TransactionalClient;
 use MailchimpTransactional\Configuration as TransactionalConfiguration;
 use MM\Meros\Contracts\Features\Integrations\Integration;
 use MM\Meros\Contracts\Features\Integrations\Interfaces\Mailer;
+use MM\Meros\Contracts\Features\Admin\Setting;
+use MM\Meros\Contracts\Features\Data\DataContainer;
 use MM\Meros\Contracts\Features\Automation\FlowAction;
+use MM\Meros\App\Components\Fields\Email;
+use MM\Meros\App\Components\Fields\Password;
+use MM\Meros\App\Components\Fields\Text;
 use MM\Meros\EmailConnectors\App\Integrations\Mailchimp;
+use MM\Meros\EmailConnectors\App\Integrations\Microsoft365SharedMailbox;
+use MM\Meros\EmailConnectors\Support\MailchimpMarketingClient as MarketingClient;
 use MM\Meros\EmailConnectors\Tests\Support\MailchimpClientDouble;
 use MM\Meros\EmailConnectors\Tests\Support\MailchimpTestSettings;
 use MM\Meros\EmailConnectors\Tests\Support\TestMailchimp;
 use MM\Meros\Foundations\Testing\WordPressState;
 use MM\Meros\Facades\Support\Registers;
 use MM\Meros\Registers\Automation\FlowActions;
+use MM\Meros\Registers\Admin\Settings;
+use MM\Meros\Registers\Components\Fields;
 use MM\Meros\Support\Registers as RegistersRegistry;
 use MM\Meros\Testing\FeatureProvider;
 use Composer\Autoload\ClassLoader;
@@ -259,6 +267,7 @@ class MailchimpTest extends TestCase {
         self::assertTrue($configured->ready());
         self::assertTrue($configured->ready('marketing'));
         self::assertTrue($configured->ready('transactional'));
+        self::assertInstanceOf(ListsApi::class, $client->lists);
         self::assertSame('https://us42.api.mailchimp.com/3.0', $client->getHost());
         self::assertSame('fake-key-us42', $client->getPassword());
         self::assertSame('fake-transactional', $configured->makeTransactionalClient()->getApiKey());
@@ -302,16 +311,49 @@ class MailchimpTest extends TestCase {
         self::assertSame([], $history);
     }
 
-    private function templateAction(TestMailchimp $mailchimp): FlowAction {
+    /**
+     * @param Integration $integration
+     * @return void
+     */
+    private function prepareSettingsRegistration(Integration $integration): void {
         if (!(new ReflectionProperty(WordPressState::class, 'theme'))->isInitialized()) {
             WordPressState::$theme = dirname(__DIR__);
         }
         $this->previousRegisters = Registers::getFacadeRoot();
         $this->changedRegisters = true;
         Registers::swap(new RegistersRegistry());
+        new Settings();
+        $fields = new Fields();
+        $provider = new FeatureProvider(__DIR__);
+        foreach ([Text::class, Password::class, Email::class] as $field) {
+            $fields->checkout($provider)->register($field);
+        }
+        $this->settings->setProvider($provider);
+        (new ReflectionProperty(DataContainer::class, 'itemClass'))->setValue($this->settings, Setting::class);
+        $integration->setProvider($provider);
+    }
+
+    public function testSharedMailboxConfigureRegistersInheritedAndCustomSettings(): void {
+        $integration = (new ReflectionClass(Microsoft365SharedMailbox::class))->newInstanceWithoutConstructor();
+        $this->initialise($integration);
+        $this->prepareSettingsRegistration($integration);
+
+        (new ReflectionMethod(Microsoft365SharedMailbox::class, 'configure'))->invoke($integration);
+        $settings = $this->settings->getItems();
+        self::assertSame(['tenant_id', 'shared_mailbox'], array_map(fn (Setting $setting) => $setting->getName(), $settings));
+        self::assertSame('email', $settings[1]->getField()->getType());
+    }
+
+    private function templateAction(TestMailchimp $mailchimp): FlowAction {
+        $this->prepareSettingsRegistration($mailchimp);
         $register = new FlowActions();
-        $mailchimp->setProvider(new FeatureProvider(__DIR__));
         (new ReflectionMethod(Mailchimp::class, 'configure'))->invoke($mailchimp);
+        self::assertSame(
+            ['marketing_api_key', 'transactional_api_key', 'transactional_from_email', 'transactional_from_name'],
+            array_map(fn (Setting $setting) => $setting->getName(), $this->settings->getItems())
+        );
+        self::assertTrue($this->settings->getItems()[0]->isEncrypted());
+        self::assertTrue($this->settings->getItems()[1]->isEncrypted());
         do_action('meros_integration_configured_test_mailchimp');
         $action = $register->get('mailchimp_send_email_with_template');
         self::assertInstanceOf(FlowAction::class, $action);

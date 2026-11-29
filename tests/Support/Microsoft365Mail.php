@@ -28,9 +28,13 @@ namespace MM\Meros\EmailConnectors\Tests\Support {
         public MailTestHttpClient $client;
         public array $errors = [];
         public ?string $token = 'original-token';
+        public ?string $failedAccessToken = null;
         protected function getConnection(): ?array { return ['status' => 'connected']; }
         protected function getAccessToken(): ?string { return $this->token; }
-        protected function refreshToken(): ?string { return 'refreshed-token'; }
+        protected function refreshToken(?string $failedAccessToken = null): ?string {
+            $this->failedAccessToken = $failedAccessToken;
+            return 'refreshed-token';
+        }
         protected function httpClient(): HttpClient { return $this->client; }
         protected function logError(string $title, string $message = '', ?int $code = null): void {
             $this->errors[] = [$title, $message, $code];
@@ -42,17 +46,22 @@ namespace MM\Meros\EmailConnectors\Tests\Support {
         public array $errors = [];
         protected function getConnection(): ?array { return ['status' => 'connected']; }
         protected function getAccessToken(): ?string { return 'original-token'; }
-        protected function refreshToken(): ?string { return 'refreshed-token'; }
+        protected function refreshToken(?string $failedAccessToken = null): ?string { return 'refreshed-token'; }
         protected function httpClient(): HttpClient { return $this->client; }
         protected function logError(string $title, string $message = '', ?int $code = null): void {
             $this->errors[] = [$title, $message, $code];
         }
         public function authorizationParams(): array { return $this->getAuthorizationParams(); }
-        public function requiredSettings(): array { return $this->requiredConnectionSettings(); }
     }
 }
 
 namespace {
+    if (!function_exists('admin_url')) {
+        function admin_url(string $path): string {
+            return 'https://example.test/wp-admin/' . $path;
+        }
+    }
+
     function get_option(string $name, mixed $default = false): mixed {
         return $GLOBALS['options'][$name] ?? $default;
     }

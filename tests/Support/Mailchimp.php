@@ -1,9 +1,9 @@
 <?php
 namespace MM\Meros\EmailConnectors\Tests\Support {
-    use MailchimpMarketing\ApiClient as MarketingClient;
     use MailchimpTransactional\ApiClient as TransactionalClient;
     use MM\Meros\Contracts\Features\Admin\SettingsContainer;
     use MM\Meros\EmailConnectors\App\Integrations\Mailchimp;
+    use MM\Meros\EmailConnectors\Support\MailchimpMarketingClient as MarketingClient;
 
     class TestMailchimp extends Mailchimp {
         public MarketingClient $marketing;
@@ -30,6 +30,12 @@ namespace MM\Meros\EmailConnectors\Tests\Support {
 }
 
 namespace {
+    if (!function_exists('wp_unslash')) {
+        function wp_unslash(string $value): string {
+            return stripslashes($value);
+        }
+    }
+
     if (!function_exists('get_template_directory_uri')) {
         function get_template_directory_uri(): string {
             return 'https://meros.test/theme';

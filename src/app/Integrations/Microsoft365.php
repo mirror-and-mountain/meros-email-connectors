@@ -2,22 +2,13 @@
 
 namespace MM\Meros\EmailConnectors\App\Integrations;
 
-use MM\Meros\Contracts\Features\Admin\Setting;
-use MM\Meros\Contracts\Features\Integrations\OAuthIntegration;
-use MM\Meros\Contracts\Features\Integrations\Concerns\UsesClientId;
-use MM\Meros\Contracts\Features\Integrations\Concerns\UsesClientSecret;
+use MM\Meros\Contracts\Features\Integrations\Integration;
+use MM\Meros\Contracts\Features\Integrations\Concerns\UsesOAuth;
 
 use MM\Meros\Contracts\Features\Integrations\Interfaces\Mailer;
 
-class Microsoft365 extends OAuthIntegration implements Mailer {
-    /**
-     * The category of the integration.
-     *
-     * @var string
-     */
-    protected string $category = 'mail';
-
-    use UsesClientId, UsesClientSecret;
+class Microsoft365 extends Integration implements Mailer {
+    use UsesOAuth;
 
     protected function configure(): void {
         $this->usePKCE();
@@ -35,48 +26,34 @@ class Microsoft365 extends OAuthIntegration implements Mailer {
         $this->clientIdDescription = 'The client ID of your Microsoft Entra app registration.';
         $this->clientSecretLabel = 'Client Secret';
         $this->clientSecretDescription = 'The client secret value of your Microsoft Entra app registration.';
+
+        $this->stringSetting('tenant_id', 'Directory (tenant) ID', 'The tenant ID of your Microsoft Entra organization.', 'text', ['required' => true]);
     }
     
     public function prefersHTML(): bool {
         return false;
     }
 
-    protected function initCustomSettings(): void {
-        $this->settings()->add('string', function (Setting $setting) {
-            $setting->name('tenant_id');
-            $setting->label('Directory (tenant) ID');
-            $setting->description('The tenant ID of your Microsoft Entra organization.');
-            $setting->field('text');
-        });
-    }
-
     protected function getAuthorizationUrl(): string {
         return $this->identityEndpoint('authorize');
     }
 
-    protected function getAuthorizationParams(): array {
-        return array_merge(parent::getAuthorizationParams(), [
-            'scope' => 'https://graph.microsoft.com/Mail.Send offline_access',
-        ]);
+    /**
+     * Returns the delegated permissions needed to send mail.
+     *
+     * @return array<string>
+     */
+    protected function authorizationScopes(): array {
+        return ['https://graph.microsoft.com/Mail.Send', 'offline_access'];
     }
 
+    /**
+     * Returns the token request endpoint URL.
+     *
+     * @return string
+     */
     protected function getTokenRequestEndpoint(): string {
         return $this->identityEndpoint('token');
-    }
-
-    protected function requiredConnectionSettings(): array {
-        return [...parent::requiredConnectionSettings(), 'tenant_id'];
-    }
-
-    protected function parseTokenResponse(array $response): array {
-        $parsed = parent::parseTokenResponse($response);
-
-        if (isset($response['expires_in']) && is_numeric($response['expires_in']) && (int) $response['expires_in'] > 0) {
-            $parsed['issued_at'] = time();
-            $parsed['expires_at'] = $parsed['issued_at'] + (int) $response['expires_in'];
-        }
-
-        return $parsed;
     }
 
     /**
@@ -163,7 +140,7 @@ class Microsoft365 extends OAuthIntegration implements Mailer {
 
         $response = $send($token);
         if ($response->status() === 401) {
-            $token = $this->refreshToken();
+            $token = $this->refreshToken($token);
             if ($token === null || $token === '') {
                 $this->logError('Access token refresh failed', 'Microsoft 365 access token refresh failed; the message was not sent.');
                 return false;
