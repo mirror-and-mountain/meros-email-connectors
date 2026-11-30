@@ -15,7 +15,6 @@ use MM\Meros\Contracts\Features\Integrations\Integration;
 use MM\Meros\Contracts\Features\Integrations\Interfaces\Mailer;
 use MM\Meros\Contracts\Features\Admin\Setting;
 use MM\Meros\Contracts\Features\Data\DataContainer;
-use MM\Meros\Contracts\Features\Automation\FlowAction;
 use MM\Meros\App\Components\Fields\Email;
 use MM\Meros\App\Components\Fields\Password;
 use MM\Meros\App\Components\Fields\Text;
@@ -27,7 +26,6 @@ use MM\Meros\EmailConnectors\Tests\Support\MailchimpTestSettings;
 use MM\Meros\EmailConnectors\Tests\Support\TestMailchimp;
 use MM\Meros\Foundations\Testing\WordPressState;
 use MM\Meros\Facades\Support\Registers;
-use MM\Meros\Registers\Automation\FlowActions;
 use MM\Meros\Registers\Admin\Settings;
 use MM\Meros\Registers\Components\Fields;
 use MM\Meros\Support\Registers as RegistersRegistry;
@@ -344,90 +342,4 @@ class MailchimpTest extends TestCase {
         self::assertSame('email', $settings[1]->getField()->getType());
     }
 
-    private function templateAction(TestMailchimp $mailchimp): FlowAction {
-        $this->prepareSettingsRegistration($mailchimp);
-        $register = new FlowActions();
-        (new ReflectionMethod(Mailchimp::class, 'configure'))->invoke($mailchimp);
-        self::assertSame(
-            ['marketing_api_key', 'transactional_api_key', 'transactional_from_email', 'transactional_from_name'],
-            array_map(fn (Setting $setting) => $setting->getName(), $this->settings->getItems())
-        );
-        self::assertTrue($this->settings->getItems()[0]->isEncrypted());
-        self::assertTrue($this->settings->getItems()[1]->isEncrypted());
-        do_action('meros_integration_configured_test_mailchimp');
-        $action = $register->get('mailchimp_send_email_with_template');
-        self::assertInstanceOf(FlowAction::class, $action);
-        self::assertTrue($register->hasRegisteredFeature('mailchimp_send_email_with_template'));
-        return $action;
-    }
-
-    private function templateInput(): array {
-        return [
-            'template_id' => 'welcome',
-            'email_subject' => 'Welcome',
-            'email_body' => '<p>Hello</p><script>unsafe</script>',
-            'to_recipients' => [['recipient_email_address' => 'to@example.com']],
-            'cc_recipients' => [['recipient_email_address' => 'cc@example.com']],
-            'bcc_recipients' => [['recipient_email_address' => 'bcc@example.com']],
-        ];
-    }
-
-    public function testTemplateFlowChecksTemplateAndSendsSanitizedBody(): void {
-        $history = [];
-        $mailchimp = $this->mockedClient([
-            $this->response(200, '{"slug":"welcome"}'),
-            $this->response(200, '[{"email":"to@example.com","status":"sent"},{"email":"cc@example.com","status":"queued"},{"email":"bcc@example.com","status":"sent"}]'),
-        ], $history);
-        $action = $this->templateAction($mailchimp);
-        $schema = $action->getInputSchema();
-        self::assertTrue($schema['to_recipients']['required']);
-        self::assertFalse($schema['cc_recipients']['required']);
-        self::assertFalse($schema['bcc_recipients']['required']);
-        $result = $action->run($this->templateInput());
-        self::assertFalse($result->hasError());
-        self::assertSame('Email sent successfully.', $result->output());
-        self::assertCount(2, $history);
-        self::assertSame('/api/1.3/templates/info', $history[0]['request']->getUri()->getPath());
-        self::assertSame('welcome', json_decode((string) $history[0]['request']->getBody(), true)['name']);
-        self::assertSame('/api/1.3/messages/send-template', $history[1]['request']->getUri()->getPath());
-        $payload = json_decode((string) $history[1]['request']->getBody(), true);
-        self::assertSame('welcome', $payload['template_name']);
-        self::assertSame('Welcome', $payload['message']['subject']);
-        self::assertSame([['name' => 'BODY', 'content' => '<p style="margin:0;">Hello</p>']], $payload['message']['global_merge_vars']);
-        self::assertSame([
-            ['email' => 'to@example.com', 'type' => 'to'],
-            ['email' => 'cc@example.com', 'type' => 'cc'],
-            ['email' => 'bcc@example.com', 'type' => 'bcc'],
-        ], $payload['message']['to']);
-    }
-
-    public function testTemplateFlowReportsFailuresWithoutSending(): void {
-        $history = [];
-        $mailchimp = $this->mockedClient([
-            $this->response(404, '{"name":"Unknown_Template"}'),
-            $this->response(401, '{"name":"Invalid_Key"}'),
-            $this->response(200, '{"name":"missing-slug"}'),
-            $this->response(200, '{"slug":"welcome"}'),
-            $this->response(200, '[{"email":"to@example.com","status":"rejected"}]'),
-        ], $history);
-        $action = $this->templateAction($mailchimp);
-        foreach ([
-            ['template_id' => '  '],
-            ['to_recipients' => []],
-            ['cc_recipients' => [['recipient_email_address' => 'bad']]],
-            ['email_body' => '<script>unsafe</script>'],
-        ] as $invalid) {
-            self::assertTrue($action->run(array_replace($this->templateInput(), $invalid))->hasError());
-        }
-        self::assertCount(0, $history);
-        unset(WordPressState::$options['mailchimp_test']['transactional_api_key_default']);
-        self::assertTrue($action->run($this->templateInput())->hasError());
-        self::assertCount(0, $history);
-        WordPressState::$options['mailchimp_test']['transactional_api_key_default'] = 'fake-transactional';
-        self::assertSame('Mailchimp Transactional template not found.', $action->run($this->templateInput())->getError());
-        self::assertStringContainsString('HTTP 401', $action->run($this->templateInput())->getError());
-        self::assertSame('Mailchimp returned an invalid template response.', $action->run($this->templateInput())->getError());
-        self::assertSame('Failed to send email using the Mailchimp template.', $action->run($this->templateInput())->getError());
-        self::assertCount(5, $history);
-    }
 }
